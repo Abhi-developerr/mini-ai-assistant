@@ -1,5 +1,6 @@
 from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
+from uuid import uuid4
 
 from langgraph.graph import (
     StateGraph,
@@ -12,6 +13,7 @@ from langgraph.prebuilt import (
     ToolNode,
     tools_condition
 )
+from langgraph.checkpoint.memory import InMemorySaver
 
 from langchain_core.messages import SystemMessage
 from langgraph.errors import GraphRecursionError
@@ -77,16 +79,42 @@ builder.add_conditional_edges(
 builder.add_edge("tools", "chatbot")
 
 # Step 10: Compile graph
-graph = builder.compile()
+checkpointer = InMemorySaver()
 
+graph = builder.compile(
+    checkpointer=checkpointer
+)
+
+def create_config():
+
+    return {
+        "configurable": {
+            "thread_id": str(uuid4())
+        },
+        "recursion_limit": 12
+    }
+
+
+config = create_config()
 
 # Step 11: User interaction
 while True:
 
-    question = input("\nYou: ")
+    question = input("\nYou: ").strip()
 
     if question.lower() == "exit":
         break
+
+    if question.lower() == "/new":
+
+        config = create_config()
+
+        print("New conversation started.")
+
+        continue
+
+    if not question:
+        continue
 
     try:
         result = graph.invoke(
@@ -98,10 +126,10 @@ while True:
                     }
                 ]
             },
-            config={"recursion_limit": 12}
+            config=config
         )
 
         print("\nAI:", result["messages"][-1].content)
 
     except GraphRecursionError:
-        print("Agent stopped: execution limit reached.")
+        print("Agent execution limit reached.")
