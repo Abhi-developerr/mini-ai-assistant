@@ -17,7 +17,7 @@ from schemas import (
     ChatResponse,
     ApprovalDetails,
     ChatMessage,
-    HistoryResponse
+    HistoryResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,18 +30,15 @@ def exclusive_execution():
 
     if not execution_lock.acquire(blocking=False):
 
-        raise HTTPException(
-            status_code=409,
-            detail="Agent is busy. Please try again."
-        )
+        raise HTTPException(status_code=409, detail="Agent is busy. Please try again.")
 
     try:
         yield
 
     finally:
         execution_lock.release()
-        
-        
+
+
 def extract_text(content):
 
     if isinstance(content, str):
@@ -52,11 +49,11 @@ def extract_text(content):
         return "".join(
             block.get("text", "")
             for block in content
-            if isinstance(block, dict)
-            and block.get("type") == "text"
+            if isinstance(block, dict) and block.get("type") == "text"
         )
 
-    return ""        
+    return ""
+
 
 def get_approval(snapshot):
 
@@ -64,10 +61,7 @@ def get_approval(snapshot):
 
         for item in task.interrupts:
 
-            return ApprovalDetails(
-                interrupt_id=item.id,
-                request=item.value
-            )
+            return ApprovalDetails(interrupt_id=item.id, request=item.value)
 
     return None
 
@@ -82,53 +76,33 @@ def prepare_input(request, config):
 
         if pending is None:
 
-            raise HTTPException(
-                status_code=409,
-                detail="No pending approval."
-            )
+            raise HTTPException(status_code=409, detail="No pending approval.")
 
         if pending.interrupt_id != request.interrupt_id:
 
             raise HTTPException(
-                status_code=409,
-                detail="Approval request is no longer valid."
+                status_code=409, detail="Approval request is no longer valid."
             )
 
-        return Command(
-            resume=request.decision
-        )
+        return Command(resume=request.decision)
 
     if pending is not None:
 
         raise HTTPException(
-            status_code=409,
-            detail="Resolve the pending approval first."
+            status_code=409, detail="Resolve the pending approval first."
         )
 
     if snapshot.next:
 
-        raise HTTPException(
-            status_code=409,
-            detail="Previous execution is incomplete."
-        )
+        raise HTTPException(status_code=409, detail="Previous execution is incomplete.")
 
     if not request.message.strip():
 
-        raise HTTPException(
-            status_code=422,
-            detail="Message cannot be empty."
-        )
+        raise HTTPException(status_code=422, detail="Message cannot be empty.")
 
-    return {
-        "messages": [
-            {
-                "role": "user",
-                "content": request.message
-            }
-        ]
-    }
-    
-    
+    return {"messages": [{"role": "user", "content": request.message}]}
+
+
 def build_response(thread_id, config):
 
     snapshot = graph.get_state(config)
@@ -138,9 +112,7 @@ def build_response(thread_id, config):
     if approval:
 
         return ChatResponse(
-            thread_id=thread_id,
-            status="approval_required",
-            approval=approval
+            thread_id=thread_id, status="approval_required", approval=approval
         )
 
     messages = snapshot.values.get("messages", [])
@@ -149,17 +121,12 @@ def build_response(thread_id, config):
 
     if messages:
 
-        answer = extract_text(
-            messages[-1].content
-        )
+        answer = extract_text(messages[-1].content)
 
-    return ChatResponse(
-        thread_id=thread_id,
-        status="completed",
-        answer=answer
-    )    
-    
-    def run_agent(request):
+    return ChatResponse(thread_id=thread_id, status="completed", answer=answer)
+
+
+def run_agent(request):
 
     config = create_config(request.thread_id)
 
@@ -167,16 +134,11 @@ def build_response(thread_id, config):
 
         inputs = prepare_input(request, config)
 
-        graph.invoke(
-            inputs,
-            config=config
-        )
+        graph.invoke(inputs, config=config)
 
-        return build_response(
-            request.thread_id,
-            config
-        )    
-        
+        return build_response(request.thread_id, config)
+
+
 def get_chat_history(thread_id):
 
     config = create_config(thread_id)
@@ -192,44 +154,28 @@ def get_chat_history(thread_id):
             if message.type == "human":
 
                 history.append(
-                    ChatMessage(
-                        role="user",
-                        content=extract_text(message.content)
-                    )
+                    ChatMessage(role="user", content=extract_text(message.content))
                 )
 
-            elif (
-                message.type == "ai"
-                and not message.tool_calls
-            ):
+            elif message.type == "ai" and not message.tool_calls:
 
                 history.append(
-                    ChatMessage(
-                        role="assistant",
-                        content=extract_text(message.content)
-                    )
+                    ChatMessage(role="assistant", content=extract_text(message.content))
                 )
 
         return HistoryResponse(
-            thread_id=thread_id,
-            messages=history,
-            approval=get_approval(snapshot)
-        )       
-        
-        def sse_event(event_type, data):
+            thread_id=thread_id, messages=history, approval=get_approval(snapshot)
+        )
 
-    payload = json.dumps(
-        data,
-        ensure_ascii=False
-    )
 
-    return (
-        f"event: {event_type}\n"
-        f"data: {payload}\n\n"
-    )
-        
-        
-    def stream_agent(request):
+def sse_event(event_type, data):
+
+    payload = json.dumps(data, ensure_ascii=False)
+
+    return f"event: {event_type}\n" f"data: {payload}\n\n"
+
+
+def stream_agent(request):
 
     config = create_config(request.thread_id)
 
@@ -240,13 +186,7 @@ def get_chat_history(thread_id):
             inputs = prepare_input(request, config)
 
             for mode, data in graph.stream(
-                inputs,
-                config=config,
-                stream_mode=[
-                    "messages",
-                    "updates",
-                    "custom"
-                ]
+                inputs, config=config, stream_mode=["messages", "updates", "custom"]
             ):
 
                 if mode == "messages":
@@ -256,19 +196,14 @@ def get_chat_history(thread_id):
                     if metadata.get("langgraph_node") != "chatbot":
                         continue
 
-                    if getattr(chunk, "type", "") not in (
-                        "AIMessageChunk", "ai"
-                    ):
+                    if getattr(chunk, "type", "") not in ("AIMessageChunk", "ai"):
                         continue
 
                     text = extract_text(chunk.content)
 
                     if text:
 
-                        yield sse_event(
-                            "token",
-                            {"text": text}
-                        )
+                        yield sse_event("token", {"text": text})
 
                 elif mode == "updates":
 
@@ -278,69 +213,40 @@ def get_chat_history(thread_id):
 
                         for message in update.get("messages", []):
 
-                            for call in getattr(
-                                message, "tool_calls", []
-                            ):
+                            for call in getattr(message, "tool_calls", []):
 
-                                yield sse_event(
-                                    "tool_call",
-                                    {"name": call["name"]}
-                                )
+                                yield sse_event("tool_call", {"name": call["name"]})
 
                     if "tools" in data:
 
                         yield sse_event(
-                            "progress",
-                            {"message": "Tool execution finished"}
+                            "progress", {"message": "Tool execution finished"}
                         )
 
                 elif mode == "custom":
 
-                    yield sse_event(
-                        "progress",
-                        {
-                            "message": data.get("message", "")
-                        }
-                    )
+                    yield sse_event("progress", {"message": data.get("message", "")})
 
-            response = build_response(
-                request.thread_id,
-                config
-            )
+            response = build_response(request.thread_id, config)
 
             if response.status == "approval_required":
 
-                yield sse_event(
-                    "approval_required",
-                    response.model_dump(mode="json")
-                )
+                yield sse_event("approval_required", response.model_dump(mode="json"))
 
             else:
 
-                yield sse_event(
-                    "done",
-                    response.model_dump(mode="json")
-                )
+                yield sse_event("done", response.model_dump(mode="json"))
 
     except HTTPException as exc:
 
-        yield sse_event(
-            "error",
-            {"message": exc.detail}
-        )
+        yield sse_event("error", {"message": exc.detail})
 
     except GraphRecursionError:
 
-        yield sse_event(
-            "error",
-            {"message": "Agent execution limit reached."}
-        )
+        yield sse_event("error", {"message": "Agent execution limit reached."})
 
     except Exception:
 
         logger.exception("Agent streaming failed")
 
-        yield sse_event(
-            "error",
-            {"message": "Agent execution failed."}
-        )    
+        yield sse_event("error", {"message": "Agent execution failed."})
