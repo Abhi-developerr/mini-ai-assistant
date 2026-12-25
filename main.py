@@ -3,6 +3,7 @@ from uuid import uuid4
 
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import SystemMessage
+from langgraph.config import get_stream_writer
 
 from langgraph.graph import (
     StateGraph,
@@ -45,6 +46,100 @@ tools = [
 
 llm_with_tools = llm.bind_tools(tools)
 
+def stream_response(question, thread_id):
+
+    config = create_config(thread_id)
+
+    inputs = {
+        "messages": [
+            {
+                "role": "user",
+                "content": question
+            }
+        ]
+    }
+
+    print("\nAI: ", end="", flush=True)
+
+    for mode, data in graph.stream(
+        inputs,
+        config=config,
+        stream_mode=[
+            "messages",
+            "updates",
+            "custom"
+        ]
+    ):
+
+        # 1. LLM text streaming
+
+        if mode == "messages":
+
+            chunk, metadata = data
+
+            if metadata.get("langgraph_node") != "chatbot":
+                continue
+
+            if isinstance(chunk.content, str):
+
+                print(
+                    chunk.content,
+                    end="",
+                    flush=True
+                )
+
+            elif isinstance(chunk.content, list):
+
+                for block in chunk.content:
+
+                    if (
+                        isinstance(block, dict)
+                        and block.get("type") == "text"
+                    ):
+                        print(
+                            block.get("text", ""),
+                            end="",
+                            flush=True
+                        )
+
+        # 2. Node execution updates
+
+        elif mode == "updates":
+
+            chatbot_update = data.get("chatbot")
+
+            if chatbot_update:
+
+                for message in chatbot_update.get(
+                    "messages", []
+                ):
+
+                    for call in getattr(
+                        message, "tool_calls", []
+                    ):
+
+                        print(
+                            f"\n[Calling {call['name']}]",
+                            flush=True
+                        )
+
+            if "tools" in data:
+
+                print(
+                    "\n[Tool execution finished]\n",
+                    flush=True
+                )
+
+        # 3. Custom progress events
+
+        elif mode == "custom":
+
+            print(
+                f"\n[{data.get('message', '')}]",
+                flush=True
+            )
+
+    print()
 
 def chatbot(state: MessagesState):
 
@@ -251,30 +346,11 @@ Commands:
 
         # Normal AI interaction
 
-        config = create_config(thread_id)
-
         try:
-
-            result = graph.invoke(
-                {
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": question
-                        }
-                    ]
-                },
-                config=config
-            )
-
-            print(
-                "\nAI:",
-                result["messages"][-1].content
-            )
+            stream_response(question, thread_id)
 
         except GraphRecursionError:
-
-            print("Agent execution limit reached.")
+            print("\nAgent execution limit reached.")
 
 
 if __name__ == "__main__":

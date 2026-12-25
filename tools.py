@@ -8,18 +8,50 @@ from rag import retrieve_documents
 
 
 @tool
-def web_search(query: str) -> list | str:
+def web_search(query: str) -> list:
     """Search the internet for current information."""
 
     try:
-        return DDGS().text(
+        writer = get_stream_writer()
+
+    except RuntimeError:
+        # Allow independent tool testing
+        writer = lambda event: None
+
+    writer({
+        "tool": "web_search",
+        "status": "started",
+        "message": f"Searching the web: {query}"
+    })
+
+    try:
+
+        results = DDGS().text(
             query,
             max_results=5,
             backend="auto",
             region="in-en"
         )
-    except DDGSException as exc:
-        return f"Web search failed for {query!r}: {exc}"
+
+        writer({
+            "tool": "web_search",
+            "status": "completed",
+            "message": f"Found {len(results)} results"
+        })
+
+        return results
+
+    except Exception:
+
+        writer({
+            "tool": "web_search",
+            "status": "failed",
+            "message": "Web search failed"
+        })
+
+        return [{
+            "error": "Unable to retrieve search results."
+        }]
 
 
 @tool
