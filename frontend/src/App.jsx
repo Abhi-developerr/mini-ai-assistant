@@ -48,6 +48,10 @@ function App() {
 
   const bottomRef = useRef(null);
 
+  const approvalCalls = Array.isArray(approval?.request?.tool_calls)
+    ? approval.request.tool_calls
+    : [];
+
     useEffect(() => {
 
     let active = true;
@@ -578,16 +582,25 @@ function App() {
               <h3>Approval required</h3>
 
               <p>
-                Review the requested tool actions before continuing.
+                Review the note before it is saved.
               </p>
 
-              <pre>
-                {JSON.stringify(
-                  approval.request,
-                  null,
-                  2
-                )}
-              </pre>
+              {approvalCalls.map((call, index) => (
+                <div
+                  className="approval-action"
+                  key={call.id || `${call.name}-${index}`}
+                >
+                  <strong>
+                    {call.name === "save_note" ? "Save note" : "Requested action"}
+                  </strong>
+
+                  {typeof call.args?.content === "string" && (
+                    <p className="approval-note">
+                      {call.args.content}
+                    </p>
+                  )}
+                </div>
+              ))}
 
               <div className="approval-buttons">
 

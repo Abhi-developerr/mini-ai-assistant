@@ -159,7 +159,7 @@ PDF uploads are limited to 10 MB and must contain readable text. The vector inde
 
 Saving a note is a sensitive action. When the agent requests `save_note`, execution pauses and the API returns an approval payload. The user must approve or reject the action before it can continue.
 
-The frontend displays the pending tool call and provides **Approve** and **Reject** controls.
+The frontend shows a concise action summary and note preview, without exposing the raw backend approval payload, and provides **Approve** and **Reject** controls. Each note should be assembled and saved in one tool call.
 
 ## Build and Lint
 

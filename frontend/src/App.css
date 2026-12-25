@@ -202,12 +202,18 @@ header span {
 }
 
 .message pre,
-.approval pre {
+.approval-note {
   background: #091822;
   padding: 16px;
   border-radius: 9px;
-  overflow-x: auto;
-  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.approval-action strong {
+  color: #f0fdfa;
 }
 
 .message table {

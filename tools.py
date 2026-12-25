@@ -106,7 +106,7 @@ from pathlib import Path
 
 @tool
 def save_note(content: str) -> str:
-    """Append a research note to the local notes.txt file."""
+    """Append one complete research note to the local notes.txt file."""
 
     file_path = Path(__file__).parent / "notes.txt"
 
