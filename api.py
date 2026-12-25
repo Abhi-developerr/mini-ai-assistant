@@ -1,5 +1,14 @@
 from fastapi import FastAPI, UploadFile, HTTPException
 
+import re
+import logging
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from langgraph.errors import GraphRecursionError
+from io import BytesIO
+from pypdf import PdfReader
+
 from fastapi.middleware.cors import CORSMiddleware
 
 from fastapi.responses import StreamingResponse
@@ -99,3 +108,140 @@ def chat_stream(request: ChatRequest):
             "X-Accel-Buffering": "no"
         }
     )
+    
+@app.post(
+    "/approval",
+    response_model=ChatResponse
+)
+def approve_action(request: ApprovalRequest):
+
+    return run_agent(request)
+
+
+@app.post("/approval/stream")
+def approve_action_stream(request: ApprovalRequest):
+
+    return StreamingResponse(
+        stream_agent(request),
+
+        media_type="text/event-stream",
+
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no"
+        }
+    )    
+    
+MAX_PDF_SIZE = 10 * 1024 * 1024
+
+
+@app.post("/upload")
+def upload_document(file: UploadFile):
+
+    original_name = file.filename or ""
+
+    if not original_name.lower().endswith(".pdf"):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Only PDF files are allowed."
+        )
+
+    data = file.file.read(MAX_PDF_SIZE + 1)
+
+    if len(data) > MAX_PDF_SIZE:
+
+        raise HTTPException(
+            status_code=413,
+            detail="PDF must be smaller than 10 MB."
+        )
+
+    if not data.startswith(b"%PDF-"):
+
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid PDF file."
+        )
+
+    safe_name = re.sub(
+        r"[^a-zA-Z0-9._-]",
+        "_",
+        Path(original_name).name
+    )
+
+    filename = f"{uuid4().hex[:8]}_{safe_name}"
+
+    destination = DOCUMENTS_DIR / filename
+
+    with exclusive_execution():
+
+        try:
+
+            reader = PdfReader(BytesIO(data))
+
+            has_text = any(
+                (page.extract_text() or "").strip()
+                for page in reader.pages
+            )
+
+            if not has_text:
+
+                raise HTTPException(
+                    status_code=400,
+                    detail="PDF contains no readable text."
+                )
+
+            destination.write_bytes(data)
+
+            result = index_documents()
+
+            return {
+                "filename": filename,
+                "status": "indexed",
+                "message": result
+            }
+
+        except HTTPException:
+
+            raise
+
+        except Exception:
+
+            destination.unlink(missing_ok=True)
+
+            raise HTTPException(
+                status_code=500,
+                detail="PDF indexing failed."
+            )    
+            
+@app.post("/index")
+def rebuild_index():
+
+    with exclusive_execution():
+
+        return {
+            "message": index_documents()
+        }            
+        
+@app.exception_handler(GraphRecursionError)
+def recursion_error_handler(request: Request, exc):
+
+    return JSONResponse(
+        status_code=422,
+        content={
+            "detail": "Agent execution limit reached."
+        }
+    )
+
+
+@app.exception_handler(Exception)
+def global_exception_handler(request: Request, exc):
+
+    logging.exception("Application error")
+
+    return JSONResponse(
+        status_code=500,
+        content={
+            "detail": "An internal server error occurred."
+        }
+    )        
