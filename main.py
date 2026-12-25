@@ -148,6 +148,7 @@ Commands:
  /new      - Start new conversation
  /chats    - List previous conversations
  /resume   - Resume previous conversation
+ /index    - Index PDF documents in 'documents' folder
  /history  - Show current conversation
  /id       - Show current thread ID
  exit      - Close application
@@ -175,15 +176,15 @@ Commands:
         
         elif command == "/index":
 
-    try:
-        message = index_documents()
+            try:
+                message = index_documents()
 
-        print(message)
+                print(message)
 
-    except Exception as e:
-        print("Indexing failed:", str(e))
+            except Exception as e:
+                print("Indexing failed:", str(e))
 
-    continue
+            continue
 
         elif command == "/chats":
 
