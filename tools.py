@@ -99,3 +99,17 @@ def search_documents(query: str) -> list | dict:
     """
 
     return retrieve_documents(query)
+
+from pathlib import Path
+
+
+@tool
+def save_note(content: str) -> str:
+    """Append a research note to the local notes.txt file."""
+
+    file_path = Path(__file__).parent / "notes.txt"
+
+    with file_path.open("a", encoding="utf-8") as file:
+        file.write(content + "\n\n")
+
+    return "Note successfully saved to notes.txt."

@@ -1,8 +1,10 @@
 from dotenv import load_dotenv
 from uuid import uuid4
+import json
 
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.messages import SystemMessage
+from langchain_core.messages import SystemMessage, ToolMessage
+from langgraph.types import interrupt, Command
 from langgraph.config import get_stream_writer
 
 from langgraph.graph import (
@@ -28,7 +30,8 @@ from tools import (
     web_search,
     calculator,
     get_current_datetime,
-    search_documents
+    search_documents,
+    save_note
 )
 
 from rag import index_documents
@@ -41,23 +44,19 @@ tools = [
     web_search,
     calculator,
     get_current_datetime,
-    search_documents
+    search_documents,
+    save_note
 ]
+
+SENSITIVE_TOOLS = {
+    "save_note"
+}
 
 llm_with_tools = llm.bind_tools(tools)
 
-def stream_response(question, thread_id):
+def stream_once(inputs, config):
 
     config = create_config(thread_id)
-
-    inputs = {
-        "messages": [
-            {
-                "role": "user",
-                "content": question
-            }
-        ]
-    }
 
     print("\nAI: ", end="", flush=True)
 
@@ -140,6 +139,155 @@ def stream_response(question, thread_id):
             )
 
     print()
+    
+def route_tools(state: MessagesState):
+
+    last_message = state["messages"][-1]
+
+    tool_calls = last_message.tool_calls
+
+    # No tool calls
+    if not tool_calls:
+        return END
+
+    # Sensitive tool calls
+    for call in tool_calls:
+
+        if call["name"] in SENSITIVE_TOOLS:
+            return "approval"
+
+    # Regular tools
+    return "tools"    
+
+def get_pending_interrupts(config):
+
+    snapshot = graph.get_state(config)
+
+    return [
+        item
+        for task in snapshot.tasks
+        for item in task.interrupts
+    ]
+
+def stream_response(question, thread_id):
+
+    config = create_config(thread_id)
+
+    pending = get_pending_interrupts(config)
+
+    if pending and question is not None:
+
+        print("Approval is pending. Use /pending first.")
+        return
+
+    if not pending and question is None:
+
+        print("No pending approvals.")
+        return
+
+    # Start normal execution
+    if question is not None:
+
+        inputs = {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": question
+                }
+            ]
+        }
+
+        stream_once(inputs, config)
+
+    # Handle human approval
+    while True:
+
+        pending = get_pending_interrupts(config)
+
+        if not pending:
+            break
+
+        request = pending[0].value
+
+        print("\n--- HUMAN APPROVAL REQUIRED ---")
+
+        print(
+            json.dumps(
+                request,
+                indent=2,
+                ensure_ascii=False
+            )
+        )
+
+        decision = input(
+            "\nApprove action? (yes/no/later): "
+        ).strip().lower()
+
+        if decision == "later":
+
+            print("Action remains pending.")
+            return
+
+        if decision == "yes":
+
+            resume_value = "approve"
+
+        elif decision == "no":
+
+            resume_value = "reject"
+
+        else:
+
+            print("Invalid choice.")
+            continue
+
+        # Resume paused workflow
+        stream_once(
+            Command(resume=resume_value),
+            config
+        )
+
+def approval_node(
+    state: MessagesState
+) -> Command[Literal["tools", "chatbot"]]:
+
+    last_message = state["messages"][-1]
+
+    tool_calls = last_message.tool_calls
+
+    # Pause graph execution
+    decision = interrupt({
+        "type": "tool_approval",
+        "message": "Approve the following tool calls?",
+        "tool_calls": tool_calls
+    })
+
+    # Approved
+    if decision == "approve":
+
+        return Command(
+            goto="tools"
+        )
+
+    # Rejected
+    rejected_messages = []
+
+    for call in tool_calls:
+
+        rejected_messages.append(
+            ToolMessage(
+                content="Tool execution rejected by user.",
+                tool_call_id=call["id"],
+                name=call["name"]
+            )
+        )
+
+    return Command(
+        update={
+            "messages": rejected_messages
+        },
+        goto="chatbot"
+    )
 
 def chatbot(state: MessagesState):
 
@@ -181,19 +329,31 @@ def chatbot(state: MessagesState):
 
 builder = StateGraph(MessagesState)
 
+# Register nodes
 builder.add_node("chatbot", chatbot)
 
 builder.add_node("tools", ToolNode(tools))
 
+builder.add_node("approval", approval_node)
+
+# Entry point
 builder.add_edge(START, "chatbot")
 
+# Custom conditional routing
 builder.add_conditional_edges(
     "chatbot",
-    tools_condition
+    route_tools,
+    {
+        "tools": "tools",
+        "approval": "approval",
+        END: END
+    }
 )
 
+# Tool execution feedback loop
 builder.add_edge("tools", "chatbot")
 
+# Compile with existing SQLite checkpointer
 graph = builder.compile(
     checkpointer=checkpointer
 )
