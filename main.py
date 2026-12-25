@@ -405,6 +405,7 @@ Commands:
  /resume   - Resume previous conversation
  /index    - Index PDF documents in 'documents' folder
  /history  - Show current conversation
+ /pending  - Show pending approvals
  /id       - Show current thread ID
  exit      - Close application
     """)
@@ -426,6 +427,12 @@ Commands:
             thread_id = create_new_chat()
 
             print("New chat started.")
+
+            continue
+        
+        elif command == "/pending":
+
+            stream_response(None, thread_id)
 
             continue
         
