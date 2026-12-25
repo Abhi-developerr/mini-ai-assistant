@@ -14,3 +14,12 @@ def web_search(query: str) -> list:
     )
 
     return results
+
+
+
+if __name__ == "__main__":
+    result = web_search.invoke({
+        "query": "Latest Java version"
+    })
+
+    print(result)

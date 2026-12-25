@@ -2,14 +2,18 @@ from dotenv import load_dotenv
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langgraph.graph import StateGraph, MessagesState
 from langgraph.graph import START, END
+from tools import web_search
 
 load_dotenv()
 
 llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite")
 
+tools = [web_search]
+
+llm_with_tools = llm.bind_tools(tools)
 
 def chatbot(state: MessagesState):
-    response = llm.invoke(state["messages"])
+    response = llm_with_tools.invoke(state["messages"])
 
     return {
         "messages": [response]
@@ -38,4 +42,7 @@ while True:
         ]
     })
 
-    print("AI:", result["messages"][-1].content)
+    response = result["messages"][-1]
+
+    print("Content:", response.content)
+    print("Tool Calls:", response.tool_calls)
