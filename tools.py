@@ -4,6 +4,7 @@ from langchain_core.tools import tool
 from datetime import datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
+from rag import retrieve_documents
 
 
 @tool
@@ -55,3 +56,14 @@ def get_current_datetime() -> str:
     now = datetime.now(ZoneInfo("Asia/Kolkata"))
 
     return now.strftime("%d %B %Y, %I:%M:%S %p")
+
+
+@tool
+def search_documents(query: str) -> list | dict:
+    """
+    Search the user's indexed PDF documents for relevant
+    information. Use this tool when the user asks about
+    uploaded documents, study notes, or PDF content.
+    """
+
+    return retrieve_documents(query)
